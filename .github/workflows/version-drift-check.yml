@@ -118,27 +118,15 @@ jobs:
         if: steps.drift.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRIFT_TABLE: ${{ steps.drift.outputs.drift_table }}
         run: |
           DATE=$(date -u +%Y-%m-%d)
-          BODY="## Version drift detected
-
-The weekly version-drift check found upstream releases that differ from the pinned versions in this repo.
-
-| Component | Pinned | Latest upstream | Action |
-|---|---|---|---|
-${{ steps.drift.outputs.drift_table }}
-
-### What to do
-
-1. Review each changed component in the table above.
-2. Test the new version on a live cluster (run the relevant cloud deployment spec).
-3. Update the pinned version in the repo once validated:
-   - OCP: \`vars/rhoai-aws.yml\` → \`host_ocp4_installer_version\`
-   - RHOAI chart: \`roles/ocp4_workload_rhoai/defaults/main.yml\` → \`ocp4_workload_rhoai_chart_version\`
-   - odh-gitops SHA: \`.pinned-versions/odh-gitops-sha\`
-4. Re-run the full validation (all 8 checks) on AWS, GCP, and Azure before closing this issue.
-
-> This issue was opened automatically by the [version-drift-check workflow](.github/workflows/version-drift-check.yml) on ${DATE}."
+          TITLE="Version drift detected: OCP/RHOAI may need updating (${DATE})"
+          TABLE_HEADER="| Component | Pinned | Latest upstream | Action |\n|---|---|---|---|"
+          ACTIONS="### What to do\n1. Review each changed component.\n2. Test new version on a live cluster.\n3. Update pinned version: OCP in vars/rhoai-aws.yml, chart in roles/ocp4_workload_rhoai/defaults/main.yml\n4. Re-run 8/8 validation on all clouds before closing."
+          FOOTER="> Auto-opened by version-drift-check workflow on ${DATE}"
+          BODY=$(printf '## Version drift detected\n\nUpstream releases differ from pinned versions.\n\n%s\n%s\n\n%s\n\n%s' \
+            "$TABLE_HEADER" "$DRIFT_TABLE" "$ACTIONS" "$FOOTER")
 
           EXISTING=$(gh issue list \
             --label "version-drift" \
@@ -149,13 +137,10 @@ ${{ steps.drift.outputs.drift_table }}
 
           if [ -n "$EXISTING" ]; then
             echo "Commenting on existing issue #${EXISTING}"
-            gh issue comment "$EXISTING" \
-              --body "**Updated check ${DATE}:**
-
-${{ steps.drift.outputs.drift_table }}"
+            gh issue comment "$EXISTING" --body "**Updated ${DATE}:** ${DRIFT_TABLE}"
           else
             gh issue create \
-              --title "Version drift detected: OCP/RHOAI may need updating (${DATE})" \
+              --title "$TITLE" \
               --body "$BODY" \
               --label "version-drift,maintenance"
           fi
