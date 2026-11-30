@@ -140,27 +140,30 @@
   ignore_errors: true
   when: ocp4_workload_validate_rhoai_check_gpu | bool
 
-- name: Record Check 6 result
+- name: Compute GPU count from node allocatable (key has dots/slashes, use dict lookup)
   ansible.builtin.set_fact:
     ocp4_workload_validate_rhoai_gpu_count: >-
       {{ ocp4_workload_validate_rhoai_all_nodes.resources | default([])
-         | map(attribute='status.allocatable')
-         | select('defined')
-         | map(attribute='nvidia.com/gpu', default='0')
-         | map('int') | sum }}
+         | map(attribute='status.allocatable') | select('defined')
+         | map('dict2items') | flatten
+         | selectattr('key', 'equalto', 'nvidia.com/gpu')
+         | map(attribute='value') | map('int') | sum }}
+  when: ocp4_workload_validate_rhoai_check_gpu | bool
+
+- name: Record Check 6 result
+  ansible.builtin.set_fact:
     ocp4_workload_validate_rhoai_results: >-
       {{ ocp4_workload_validate_rhoai_results +
-         ['[PASS] nvidia.com/gpu allocatable'] }}
+         (['[PASS] nvidia.com/gpu allocatable (' + (ocp4_workload_validate_rhoai_gpu_count | string) + ')']
+          if ocp4_workload_validate_rhoai_gpu_count | int >= ocp4_workload_validate_rhoai_gpu_min_count | int
+          else []) }}
     ocp4_workload_validate_rhoai_failed: >-
       {{ ocp4_workload_validate_rhoai_failed
          if (not ocp4_workload_validate_rhoai_check_gpu | bool
-             or (ocp4_workload_validate_rhoai_all_nodes.resources | default([])
-                 | map(attribute='status.allocatable') | select('defined')
-                 | map(attribute='nvidia.com/gpu', default='0') | map('int') | sum)
-                 >= ocp4_workload_validate_rhoai_gpu_min_count | int)
+             or ocp4_workload_validate_rhoai_gpu_count | int >= ocp4_workload_validate_rhoai_gpu_min_count | int)
          else ocp4_workload_validate_rhoai_failed +
-              ['[FAIL] nvidia.com/gpu count below minimum (need '
-               + (ocp4_workload_validate_rhoai_gpu_min_count | string) + ')'] }}
+              ['[FAIL] nvidia.com/gpu=' + (ocp4_workload_validate_rhoai_gpu_count | string)
+               + ' — below minimum (need ' + (ocp4_workload_validate_rhoai_gpu_min_count | string) + ')'] }}
   when: ocp4_workload_validate_rhoai_check_gpu | bool
 
 # ── Check 7: GPU Operator pods Running ──────────────────────────────────────
