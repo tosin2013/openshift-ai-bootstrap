@@ -1,5 +1,7 @@
 ---
 # RHOAI deployment on Azure — OCP 4.22 with GPU nodes
+# Open Environment: openenv-whbr6 | Region: eastus
+# DNS Zone: whbr6.azure.redhatworkshops.io (pre-created by RHPDS)
 cloud_provider: azure
 cloud_provider_version: main
 config: openshift-cluster
@@ -14,11 +16,18 @@ workloads:
   - ocp4_workload_rhoai
   - ocp4_workload_validate_rhoai
 
-# GPU node pool — Standard_NC6s_v3 (1× NVIDIA V100)
+# GPU node pool — Standard_NC4as_T4_v3 (1× NVIDIA T4, 16GB VRAM)
+# V100 (Standard_NC6s_v3) has 0 quota in this environment.
+# NCASv3_T4 family has 512 vCPU quota in eastus.
 ocp4_workload_machinesets_machineset_groups:
   - name: gpu
-    instance_type: Standard_NC6s_v3
+    instance_type: Standard_NC4as_T4_v3
     replicas: 1
+
+# cert-manager — same channel fix as AWS/GCP
+ocp4_workload_cert_manager_channel: stable-v1
+ocp4_workload_cert_manager_install_ingress_certificates: false
+ocp4_workload_cert_manager_install_api_certificates: false
 
 ocp4_workload_rhoai_chart_version: "v3.4"
 ocp4_workload_rhoai_operator_type: "rhoai"
@@ -27,10 +36,16 @@ ocp4_workload_rhoai_nfd_enabled: true
 ocp4_workload_rhoai_gpu_enabled: true
 ocp4_workload_rhoai_gitops_branch: "rhoai-devtest"
 
-worker_instance_type: Standard_D16s_v3
-worker_instance_count: 3
+# Workers — Standard_D4s_v3 (4 vCPU, 16 GB)
+# Use 5 workers to match GCP sizing (RHOAI dashboard needs ~15 vCPU across workers)
+worker_instance_type: Standard_D4s_v3
+worker_instance_count: 5
 
-# Validation role settings — matches Standard_NC6s_v3 (1× NVIDIA V100)
-ocp4_workload_validate_rhoai_gpu_instance_type: "Standard_NC6s_v3"
+# Disable Satellite — sandbox accounts don't have Satellite credentials
+install_satellite_repositories: false
+install_common_packages: false
+
+# Validation role settings — Standard_NC4as_T4_v3 (1× NVIDIA T4, 16GB)
+ocp4_workload_validate_rhoai_gpu_instance_type: "Standard_NC4as_T4_v3"
 ocp4_workload_validate_rhoai_gpu_vendor_pci_id: "10de"  # NVIDIA
 ocp4_workload_validate_rhoai_gpu_min_count: 1
