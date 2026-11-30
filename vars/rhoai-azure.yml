@@ -45,6 +45,12 @@ worker_instance_count: 5
 install_satellite_repositories: false
 install_common_packages: false
 
+# Azure has no cloud_provider module (unlike GCP/AWS) — the OCP installer handles
+# all infrastructure directly from localhost (the EE container). These defaults
+# prevent post_infra.yml Azure block from failing when no bastion VM is created.
+vm_list: []
+rhel_remote_host: ""
+
 # Validation role settings — Standard_NC4as_T4_v3 (1× NVIDIA T4, 16GB)
 ocp4_workload_validate_rhoai_gpu_instance_type: "Standard_NC4as_T4_v3"
 ocp4_workload_validate_rhoai_gpu_vendor_pci_id: "10de"  # NVIDIA
