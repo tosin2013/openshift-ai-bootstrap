@@ -2,8 +2,8 @@ name: Version Drift Check
 
 on:
   schedule:
-    - cron: '0 8 * * 1'   # Every Monday at 08:00 UTC
-  workflow_dispatch:        # Allow manual trigger
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
 
 jobs:
   check-version-drift:
@@ -16,101 +16,96 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Read pinned versions from repo
+      - name: Read pinned versions
         id: pinned
         run: |
-          OCP_MINOR=$(grep 'host_ocp4_installer_version:' vars/rhoai-aws.yml \
+          OCP=$(grep 'host_ocp4_installer_version:' vars/rhoai-aws.yml \
             | head -1 | awk -F'"' '{print $2}')
-          CHART_VERSION=$(grep 'ocp4_workload_rhoai_chart_version:' \
+          CHART=$(grep 'ocp4_workload_rhoai_chart_version:' \
             roles/ocp4_workload_rhoai/defaults/main.yml \
             | head -1 | awk -F'"' '{print $2}')
-          GITOPS_BRANCH=$(grep 'ocp4_workload_rhoai_gitops_branch:' \
+          BRANCH=$(grep 'ocp4_workload_rhoai_gitops_branch:' \
             roles/ocp4_workload_rhoai/defaults/main.yml \
             | head -1 | awk -F'"' '{print $2}')
-          echo "ocp_minor=$OCP_MINOR" >> "$GITHUB_OUTPUT"
-          echo "chart_version=$CHART_VERSION" >> "$GITHUB_OUTPUT"
-          echo "gitops_branch=$GITOPS_BRANCH" >> "$GITHUB_OUTPUT"
-          echo "Pinned: OCP=$OCP_MINOR chart=$CHART_VERSION gitops_branch=$GITOPS_BRANCH"
+          echo "ocp=${OCP}" >> "$GITHUB_OUTPUT"
+          echo "chart=${CHART}" >> "$GITHUB_OUTPUT"
+          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+          echo "Pinned: OCP=${OCP} chart=${CHART} branch=${BRANCH}"
 
-      - name: Check latest OCP 4.22.x patch release
+      - name: Check latest OCP patch
         id: ocp
         run: |
-          MINOR="${{ steps.pinned.outputs.ocp_minor }}"
-          # Query the OpenShift upgrade graph for stable-4.22 channel
+          OCP_MINOR="${{ steps.pinned.outputs.ocp }}"
           LATEST=$(curl -sf \
-            "https://api.openshift.com/api/upgrades_info/v1/graph?channel=stable-${MINOR}&arch=amd64" \
+            "https://api.openshift.com/api/upgrades_info/v1/graph?channel=stable-${OCP_MINOR}&arch=amd64" \
             | jq -r '.nodes[].version' 2>/dev/null \
-            | grep "^${MINOR}\." \
-            | sort -V | tail -1 || echo "unknown")
-          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
-          echo "Latest OCP ${MINOR}.x: $LATEST"
+            | grep "^${OCP_MINOR}\." | sort -V | tail -1 || echo "unknown")
+          echo "latest=${LATEST}" >> "$GITHUB_OUTPUT"
+          echo "Latest OCP ${OCP_MINOR}.x: ${LATEST}"
 
-      - name: Check latest RHOAI chart tag via Red Hat catalog API
+      - name: Check latest RHOAI chart tag
         id: chart
         run: |
-          CURRENT="${{ steps.pinned.outputs.chart_version }}"
-          # Query Red Hat container catalog for rhai-on-openshift-chart tags
+          CURRENT="${{ steps.pinned.outputs.chart }}"
           LATEST=$(curl -sf \
             "https://catalog.redhat.com/api/containers/v1/repositories/registry/registry.redhat.io/repository/rhai/rhai-on-openshift-chart/images?page_size=10&page=0&sort_by=last_update_date%5Bdesc%5D" \
             | jq -r '.data[].repositories[].tags[]?.name' 2>/dev/null \
-            | grep -E '^v[0-9]+\.[0-9]+' \
-            | sort -V | tail -1 || echo "unknown")
-          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
-          echo "Latest chart tag: $LATEST (pinned: $CURRENT)"
+            | grep -E '^v[0-9]+\.[0-9]+' | sort -V | tail -1 || echo "unknown")
+          echo "latest=${LATEST}" >> "$GITHUB_OUTPUT"
+          echo "Current: ${CURRENT}  Latest: ${LATEST}"
 
-      - name: Check odh-gitops rhoai-devtest branch last commit SHA
+      - name: Check odh-gitops branch SHA
         id: gitops
         run: |
-          BRANCH="${{ steps.pinned.outputs.gitops_branch }}"
-          LATEST_SHA=$(curl -sf \
+          BRANCH="${{ steps.pinned.outputs.branch }}"
+          SHA=$(curl -sf \
             "https://api.github.com/repos/opendatahub-io/odh-gitops/commits/${BRANCH}" \
             | jq -r '.sha' 2>/dev/null | cut -c1-12 || echo "unknown")
-          # Read pinned SHA from repo if it exists, else treat as new
-          PINNED_SHA=""
-          if [ -f ".pinned-versions/odh-gitops-sha" ]; then
-            PINNED_SHA=$(cat .pinned-versions/odh-gitops-sha)
-          fi
-          echo "latest_sha=$LATEST_SHA" >> "$GITHUB_OUTPUT"
-          echo "pinned_sha=$PINNED_SHA" >> "$GITHUB_OUTPUT"
-          echo "odh-gitops ${BRANCH} latest SHA: $LATEST_SHA (pinned: ${PINNED_SHA:-not pinned})"
+          PINNED=""
+          [ -f ".pinned-versions/odh-gitops-sha" ] && PINNED=$(cat .pinned-versions/odh-gitops-sha)
+          echo "latest_sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "pinned_sha=${PINNED}" >> "$GITHUB_OUTPUT"
+          echo "Branch ${BRANCH}: current=${SHA} pinned=${PINNED:-not-set}"
 
-      - name: Evaluate drift
+      - name: Evaluate drift and write report
         id: drift
         run: |
-          OCP_MINOR="${{ steps.pinned.outputs.ocp_minor }}"
+          OCP_MINOR="${{ steps.pinned.outputs.ocp }}"
           OCP_LATEST="${{ steps.ocp.outputs.latest }}"
-          CHART_PINNED="${{ steps.pinned.outputs.chart_version }}"
+          CHART_PINNED="${{ steps.pinned.outputs.chart }}"
           CHART_LATEST="${{ steps.chart.outputs.latest }}"
-          GITOPS_BRANCH="${{ steps.pinned.outputs.gitops_branch }}"
+          GITOPS_BRANCH="${{ steps.pinned.outputs.branch }}"
           GITOPS_SHA="${{ steps.gitops.outputs.latest_sha }}"
           GITOPS_PINNED="${{ steps.gitops.outputs.pinned_sha }}"
 
-          DRIFT_LINES=""
+          FOUND=false
+          > /tmp/drift_rows.txt
 
-          # OCP: drift if latest patch is newer than what we've tested
-          # We pin OCP minor (4.22); flag any new patch version
           if [ "$OCP_LATEST" != "unknown" ] && [ -n "$OCP_LATEST" ]; then
-            DRIFT_LINES="${DRIFT_LINES}\n| OCP installer | \`${OCP_MINOR}.x\` (minor pinned) | \`${OCP_LATEST}\` | Validate new patch on live cluster |"
+            echo "| OCP installer | ${OCP_MINOR}.x pinned | ${OCP_LATEST} latest | Validate on live cluster |" \
+              >> /tmp/drift_rows.txt
+            FOUND=true
           fi
 
-          # Chart: drift if latest != pinned
-          if [ "$CHART_LATEST" != "unknown" ] && [ -n "$CHART_LATEST" ] && [ "$CHART_LATEST" != "$CHART_PINNED" ]; then
-            DRIFT_LINES="${DRIFT_LINES}\n| RHOAI Helm chart | \`${CHART_PINNED}\` | \`${CHART_LATEST}\` | Test new chart version; update defaults/main.yml |"
+          if [ "$CHART_LATEST" != "unknown" ] && [ -n "$CHART_LATEST" ] \
+              && [ "$CHART_LATEST" != "$CHART_PINNED" ]; then
+            echo "| RHOAI chart | ${CHART_PINNED} | ${CHART_LATEST} | Test new version; update defaults |" \
+              >> /tmp/drift_rows.txt
+            FOUND=true
           fi
 
-          # odh-gitops: drift if SHA changed
-          if [ "$GITOPS_SHA" != "unknown" ] && [ -n "$GITOPS_PINNED" ] && [ "$GITOPS_SHA" != "$GITOPS_PINNED" ]; then
-            DRIFT_LINES="${DRIFT_LINES}\n| odh-gitops branch \`${GITOPS_BRANCH}\` | \`${GITOPS_PINNED}\` | \`${GITOPS_SHA}\` | Review upstream changes |"
+          if [ "$GITOPS_SHA" != "unknown" ] && [ -n "$GITOPS_PINNED" ] \
+              && [ "$GITOPS_SHA" != "$GITOPS_PINNED" ]; then
+            echo "| odh-gitops ${GITOPS_BRANCH} | ${GITOPS_PINNED} | ${GITOPS_SHA} | Review upstream changes |" \
+              >> /tmp/drift_rows.txt
+            FOUND=true
           fi
 
-          if [ -n "$DRIFT_LINES" ]; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-            echo "drift_table<<EOF" >> "$GITHUB_OUTPUT"
-            printf "%b" "$DRIFT_LINES" >> "$GITHUB_OUTPUT"
-            echo "" >> "$GITHUB_OUTPUT"
-            echo "EOF" >> "$GITHUB_OUTPUT"
+          echo "found=${FOUND}" >> "$GITHUB_OUTPUT"
+          if [ "$FOUND" = "true" ]; then
+            echo "Drift detected:"
+            cat /tmp/drift_rows.txt
           else
-            echo "found=false" >> "$GITHUB_OUTPUT"
             echo "No version drift detected."
           fi
 
@@ -118,29 +113,38 @@ jobs:
         if: steps.drift.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DRIFT_TABLE: ${{ steps.drift.outputs.drift_table }}
         run: |
           DATE=$(date -u +%Y-%m-%d)
-          TITLE="Version drift detected: OCP/RHOAI may need updating (${DATE})"
-          TABLE_HEADER="| Component | Pinned | Latest upstream | Action |\n|---|---|---|---|"
-          ACTIONS="### What to do\n1. Review each changed component.\n2. Test new version on a live cluster.\n3. Update pinned version: OCP in vars/rhoai-aws.yml, chart in roles/ocp4_workload_rhoai/defaults/main.yml\n4. Re-run 8/8 validation on all clouds before closing."
-          FOOTER="> Auto-opened by version-drift-check workflow on ${DATE}"
-          BODY=$(printf '## Version drift detected\n\nUpstream releases differ from pinned versions.\n\n%s\n%s\n\n%s\n\n%s' \
-            "$TABLE_HEADER" "$DRIFT_TABLE" "$ACTIONS" "$FOOTER")
+          {
+            echo "## Version drift detected"
+            echo ""
+            echo "Upstream releases differ from pinned versions in this repo."
+            echo ""
+            echo "| Component | Pinned | Latest | Action |"
+            echo "|---|---|---|---|"
+            cat /tmp/drift_rows.txt
+            echo ""
+            echo "### What to do"
+            echo "1. Review each changed component"
+            echo "2. Test new version on a live cluster"
+            echo "3. Update pinned versions once validated:"
+            echo "   - OCP: \`vars/rhoai-aws.yml\` host_ocp4_installer_version"
+            echo "   - Chart: \`roles/ocp4_workload_rhoai/defaults/main.yml\` ocp4_workload_rhoai_chart_version"
+            echo "   - odh-gitops: \`.pinned-versions/odh-gitops-sha\`"
+            echo "4. Re-run 8/8 validation on all three clouds before closing"
+            echo ""
+            echo "> Auto-generated by version-drift-check workflow on ${DATE}"
+          } > /tmp/drift_body.md
 
-          EXISTING=$(gh issue list \
-            --label "version-drift" \
-            --state open \
-            --limit 1 \
-            --json number \
-            --jq '.[0].number' 2>/dev/null || echo "")
+          EXISTING=$(gh issue list --label "version-drift" --state open \
+            --limit 1 --json number --jq '.[0].number' 2>/dev/null || echo "")
 
           if [ -n "$EXISTING" ]; then
             echo "Commenting on existing issue #${EXISTING}"
-            gh issue comment "$EXISTING" --body "**Updated ${DATE}:** ${DRIFT_TABLE}"
+            gh issue comment "$EXISTING" --body-file /tmp/drift_body.md
           else
             gh issue create \
-              --title "$TITLE" \
-              --body "$BODY" \
+              --title "Version drift detected: OCP/RHOAI may need updating (${DATE})" \
+              --body-file /tmp/drift_body.md \
               --label "version-drift,maintenance"
           fi

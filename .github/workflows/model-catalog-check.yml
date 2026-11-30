@@ -2,8 +2,8 @@ name: Model Catalog Check
 
 on:
   schedule:
-    - cron: '0 9 * * 1'   # Every Monday at 09:00 UTC
-  workflow_dispatch:        # Allow manual trigger
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
 
 jobs:
   check-new-models:
@@ -16,129 +16,76 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Fetch new Granite models from HuggingFace Hub
-        id: granite
+      - name: Fetch models from HuggingFace Hub
+        id: fetch
         run: |
-          # Query ibm-granite org — most recent 20 models by lastModified
-          GRANITE=$(curl -sf \
-            "https://huggingface.co/api/models?author=ibm-granite&sort=lastModified&limit=20" \
-            | jq -r '.[].modelId' 2>/dev/null || echo "")
-          echo "granite_models<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$GRANITE" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
+          fetch_org() {
+            local org="$1" limit="$2" filter="$3"
+            curl -sf "https://huggingface.co/api/models?author=${org}&sort=lastModified&limit=${limit}" \
+              | jq -r '.[].modelId' 2>/dev/null \
+              | { [ -n "$filter" ] && grep -i "$filter" || cat; } \
+              || true
+          }
+          {
+            fetch_org ibm-granite 20
+            fetch_org meta-llama  30
+            fetch_org mistralai   20
+            fetch_org Qwen        30
+            fetch_org nvidia      30 "nemotron"
+          } | sort -u > /tmp/all_models.txt
+          echo "Fetched $(wc -l < /tmp/all_models.txt) models"
 
-      - name: Fetch new Meta-Llama / Muse models from HuggingFace Hub
-        id: llama
-        run: |
-          # meta-llama org covers both Llama and Muse families
-          LLAMA=$(curl -sf \
-            "https://huggingface.co/api/models?author=meta-llama&sort=lastModified&limit=30" \
-            | jq -r '.[].modelId' 2>/dev/null || echo "")
-          echo "llama_models<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$LLAMA" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
-
-      - name: Fetch new Mistral models from HuggingFace Hub
-        id: mistral
-        run: |
-          MISTRAL=$(curl -sf \
-            "https://huggingface.co/api/models?author=mistralai&sort=lastModified&limit=20" \
-            | jq -r '.[].modelId' 2>/dev/null || echo "")
-          echo "mistral_models<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$MISTRAL" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
-
-      - name: Fetch new Qwen models from HuggingFace Hub
-        id: qwen
-        run: |
-          QWEN=$(curl -sf \
-            "https://huggingface.co/api/models?author=Qwen&sort=lastModified&limit=30" \
-            | jq -r '.[].modelId' 2>/dev/null || echo "")
-          echo "qwen_models<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$QWEN" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
-
-      - name: Fetch new NVIDIA Nemotron models from HuggingFace Hub
-        id: nvidia
-        run: |
-          NVIDIA=$(curl -sf \
-            "https://huggingface.co/api/models?author=nvidia&sort=lastModified&limit=30" \
-            | jq -r '.[].modelId' 2>/dev/null | grep -i "nemotron\|llama-nemotron" || echo "")
-          echo "nvidia_models<<EOF" >> "$GITHUB_OUTPUT"
-          echo "$NVIDIA" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
-
-      - name: Check for new models not in gpu-sizing.md
+      - name: Check for models not in gpu-sizing.md
         id: diff
         run: |
           SIZING_DOC="docs/gpu-sizing.md"
-          NEW_MODELS=""
-
-          check_model() {
-            local model_id="$1"
-            local short_name
-            short_name=$(echo "$model_id" | cut -d'/' -f2 | tr '[:upper:]' '[:lower:]')
-            if ! grep -qi "$short_name" "$SIZING_DOC"; then
-              NEW_MODELS="${NEW_MODELS}\n- [${model_id}](https://huggingface.co/${model_id})"
+          > /tmp/new_models.txt
+          while IFS= read -r model_id; do
+            [ -z "$model_id" ] && continue
+            short=$(echo "$model_id" | cut -d'/' -f2 | tr '[:upper:]' '[:lower:]')
+            if ! grep -qi "$short" "$SIZING_DOC"; then
+              echo "- [${model_id}](https://huggingface.co/${model_id})" >> /tmp/new_models.txt
             fi
-          }
-
-          while IFS= read -r model; do
-            [ -n "$model" ] && check_model "$model"
-          done <<< "${{ steps.granite.outputs.granite_models }}"
-
-          while IFS= read -r model; do
-            [ -n "$model" ] && check_model "$model"
-          done <<< "${{ steps.llama.outputs.llama_models }}"
-
-          while IFS= read -r model; do
-            [ -n "$model" ] && check_model "$model"
-          done <<< "${{ steps.mistral.outputs.mistral_models }}"
-
-          while IFS= read -r model; do
-            [ -n "$model" ] && check_model "$model"
-          done <<< "${{ steps.qwen.outputs.qwen_models }}"
-
-          while IFS= read -r model; do
-            [ -n "$model" ] && check_model "$model"
-          done <<< "${{ steps.nvidia.outputs.nvidia_models }}"
-
-          if [ -n "$NEW_MODELS" ]; then
+          done < /tmp/all_models.txt
+          if [ -s /tmp/new_models.txt ]; then
             echo "found=true" >> "$GITHUB_OUTPUT"
-            echo "new_models<<EOF" >> "$GITHUB_OUTPUT"
-            printf "%b" "$NEW_MODELS" >> "$GITHUB_OUTPUT"
-            echo "" >> "$GITHUB_OUTPUT"
-            echo "EOF" >> "$GITHUB_OUTPUT"
           else
             echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No new models found."
           fi
 
-      - name: Open GitHub issue for new models
+      - name: Open or update GitHub issue
         if: steps.diff.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NEW_MODELS: ${{ steps.diff.outputs.new_models }}
         run: |
           TODAY=$(date -u +%Y-%m-%d)
-          TITLE="New models detected: gpu-sizing.md may need updating (${TODAY})"
-          HEADER="## New models detected on HuggingFace Hub"
-          INTRO="The weekly model catalog check found models not yet listed in docs/gpu-sizing.md."
-          LABEL="**New models (Granite / Llama / Muse / Mistral / Qwen / Nemotron families):**"
-          STEPS="### Next steps\n1. Review each model VRAM requirements\n2. Add to Recommended Models table in docs/gpu-sizing.md\n3. Close this issue when done"
-          FOOTER="> Generated by model-catalog-check workflow on ${TODAY}"
-          BODY=$(printf '%s\n\n%s\n\n%s\n%s\n\n%s\n\n%s' \
-            "$HEADER" "$INTRO" "$LABEL" "$NEW_MODELS" "$STEPS" "$FOOTER")
+          {
+            echo "## New models detected on HuggingFace Hub"
+            echo ""
+            echo "The weekly model catalog check found models not in \`docs/gpu-sizing.md\`."
+            echo ""
+            echo "**New models (Granite / Llama / Muse / Mistral / Qwen / Nemotron):**"
+            echo ""
+            cat /tmp/new_models.txt
+            echo ""
+            echo "### Next steps"
+            echo "1. Review VRAM requirements for each model"
+            echo "2. Add to the Recommended Models table in \`docs/gpu-sizing.md\`"
+            echo "3. Close this issue when the table is updated"
+            echo ""
+            echo "> Auto-generated by model-catalog-check workflow on ${TODAY}"
+          } > /tmp/issue_body.md
 
-          EXISTING=$(gh issue list \
-            --label "model-catalog" \
-            --state open \
-            --limit 1 \
-            --json number \
-            --jq '.[0].number' 2>/dev/null || echo "")
+          EXISTING=$(gh issue list --label "model-catalog" --state open \
+            --limit 1 --json number --jq '.[0].number' 2>/dev/null || echo "")
 
           if [ -n "$EXISTING" ]; then
-            echo "Open model-catalog issue #${EXISTING} exists — adding comment"
-            gh issue comment "$EXISTING" --body "**Updated ${TODAY}:** ${NEW_MODELS}"
+            echo "Commenting on existing issue #${EXISTING}"
+            gh issue comment "$EXISTING" --body-file /tmp/issue_body.md
           else
-            gh issue create --title "$TITLE" --body "$BODY" --label "model-catalog,documentation"
+            gh issue create \
+              --title "New models detected: gpu-sizing.md needs updating (${TODAY})" \
+              --body-file /tmp/issue_body.md \
+              --label "model-catalog,documentation"
           fi
