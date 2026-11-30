@@ -2,6 +2,12 @@
 # RHOAI deployment on Azure — OCP 4.22 with GPU nodes
 # Open Environment: openenv-whbr6 | Region: eastus
 # DNS Zone: whbr6.azure.redhatworkshops.io (pre-created by RHPDS)
+# NOTE: The OCP installer creates <guid>.<base_domain> DNS sub-zone.
+# With guid=rhoai01azure and base_domain=whbr6.azure.redhatworkshops.io, the installer
+# needs rhoai01azure.whbr6.azure.redhatworkshops.io to exist. Create it manually:
+#   az network dns zone create -g openenv-whbr6 -n rhoai01azure.whbr6.azure.redhatworkshops.io
+# Or use the env-id as GUID (like GCP): guid=whbr6, base_domain=azure.redhatworkshops.io
+# → whbr6.azure.redhatworkshops.io already exists, no manual zone creation needed.
 cloud_provider: azure
 cloud_provider_version: main
 config: openshift-cluster
@@ -11,7 +17,6 @@ host_ocp4_installer_version: "4.22"
 
 workloads:
   - ocp4_workload_cert_manager
-  - ocp4_workload_machinesets
   - ocp4_workload_openshift_gitops
   - ocp4_workload_rhoai
   - ocp4_workload_validate_rhoai
@@ -28,6 +33,9 @@ ocp4_workload_machinesets_machineset_groups:
 ocp4_workload_cert_manager_channel: stable-v1
 ocp4_workload_cert_manager_install_ingress_certificates: false
 ocp4_workload_cert_manager_install_api_certificates: false
+# Azure DNS01 solver vars — required for cert-manager azure validation
+azure_dns_zone: "whbr6.azure.redhatworkshops.io"
+azure_resource_group: "openenv-whbr6"
 
 ocp4_workload_rhoai_chart_version: "v3.4"
 ocp4_workload_rhoai_operator_type: "rhoai"
@@ -35,6 +43,10 @@ ocp4_workload_rhoai_profile: "default"
 ocp4_workload_rhoai_nfd_enabled: true
 ocp4_workload_rhoai_gpu_enabled: true
 ocp4_workload_rhoai_gitops_branch: "rhoai-devtest"
+
+# Control plane — Standard_D8s_v3 (8 vCPU, 32 GB) — OCP requires >= 4 vCPU/16 GB
+control_plane_instance_type: Standard_D8s_v3
+control_plane_instance_count: 3
 
 # Workers — Standard_D4s_v3 (4 vCPU, 16 GB)
 # Use 5 workers to match GCP sizing (RHOAI dashboard needs ~15 vCPU across workers)
@@ -50,6 +62,14 @@ install_common_packages: false
 # prevent post_infra.yml Azure block from failing when no bastion VM is created.
 vm_list: []
 rhel_remote_host: ""
+windows_remote_hosts: ""
+windows_password: ""
+# Disable bastion role — no separate bastion VM for Azure IPI (runs from EE localhost)
+install_bastion: false
+# Skip student user setup (lab-user doesn't exist in EE container)
+bastion_setup_student_user: false
+# OCP cluster already installed — skip installer on subsequent provision runs
+host_ocp4_installer_install_openshift: false
 
 # Validation role settings — Standard_NC4as_T4_v3 (1× NVIDIA T4, 16GB)
 ocp4_workload_validate_rhoai_gpu_instance_type: "Standard_NC4as_T4_v3"
