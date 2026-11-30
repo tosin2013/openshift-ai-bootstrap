@@ -233,19 +233,23 @@ Status legend (lifecycle): **undecided** · **needs-info** · **planned** ·
   Blocking release gate item: nvidia.com/gpu not allocatable. Resolution: re-deploy
   cluster in us-east4 (g2 supported) or us-central1 for v0.2.0-gcp release tag.
 
-### 005 — Azure Deployment (OCP 4.22 + RHOAI + GPU)  [status: planned]
+### 005 — Azure Deployment (OCP 4.22 + RHOAI + GPU)  [status: in-progress]
 
 - **Description:** Provision OCP 4.22 on Azure using the `openshift-cluster`
   AgnosticD deployer and apply ocp4_workload_rhoai. GPU node pool uses
-  Standard_NC6s_v3 instances (1× NVIDIA V100).
-- **Outcome:** Live RHOAI dashboard on Azure cluster with one V100 GPU node.
+  Standard_NC4as_T4_v3 (1× NVIDIA T4, 16GB) — V100 (NC6s_v3) has 0 quota in
+  the openenv-whbr6 environment.
+- **Outcome:** Live RHOAI dashboard on Azure cluster with one T4 GPU node.
   agnosticd_user_info emitted. Deployment teardown confirmed clean.
 - **Scope (in):** vars/rhoai-azure.yml provision, GPU MachineSet
-  (Standard_NC6s_v3, 1 replica).
+  (Standard_NC4as_T4_v3, 1 replica), cert-manager, openshift-gitops, ocp4_workload_rhoai.
 - **Scope (out):** AWS and GCP deployments.
 - **Depends on:** 002
 - **Governed by:** C-01, C-02, C-03, C-04
 - **Spec dir:** specs/005-azure-deployment
+- **Notes (2026-11-30):** Open Environment openenv-whbr6 (eastus). SP has Owner role.
+  DNS zone whbr6.azure.redhatworkshops.io pre-created by RHPDS. Standard_NC4as_T4_v3
+  available in eastus zones 1/2/3 with no restrictions. Provision started 14:31 UTC.
 
 ### 006 — OCP 5 Support  [status: planned]
 
