@@ -4,7 +4,7 @@ Deploy Red Hat OpenShift AI (RHOAI) on OCP 4.22 with GPU support on AWS, GCP,
 or Azure — using AgnosticD v2, Helm, and Argo CD GitOps. RHOAI serves as a
 managed AI/ML platform for end users to run notebooks, pipelines, and model serving.
 
-> **Status:** AWS ✅ verified (v0.1.0-aws) | GCP ✅ verified (v0.2.0-gcp) | Azure planned
+> **Status:** AWS ✅ verified (v0.1.0-aws) | GCP ✅ verified (v0.2.0-gcp) | Azure ✅ verified (v0.3.0-azure-final) | v1.0.0 released
 
 ---
 
@@ -119,7 +119,7 @@ password, and RHOAI dashboard URL.
 |---|---|---|---|---|
 | **AWS** | `g4dn.xlarge` (NVIDIA T4) | 16 GB | ✅ verified (v0.1.0-aws) | `vars/rhoai-aws.yml` |
 | **GCP** | `a2-highgpu-1g` (NVIDIA A100) | 40 GB | ✅ verified (v0.2.0-gcp) | `vars/rhoai-gcp.yml` |
-| Azure | `Standard_NC6s_v3` (V100) | 16 GB | planned | `vars/rhoai-azure.yml` |
+| **Azure** | `Standard_NC4as_T4_v3` (NVIDIA T4) | 16 GB | ✅ verified (v0.3.0-azure-final) | `vars/rhoai-azure.yml` |
 
 For GPU sizing, model recommendations, and upgrading to a larger instance:
 see [`docs/gpu-sizing.md`](docs/gpu-sizing.md).

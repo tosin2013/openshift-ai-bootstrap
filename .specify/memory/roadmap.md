@@ -1,6 +1,24 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change: 1.3.0 → 2.0.0
+Bump rationale: MAJOR — all three cloud deployments verified (003 AWS, 004 GCP, 005 Azure).
+  Specs 005, 007, 008 all closed. v1.0.0 release candidate.
+  005: OCP 4.22.22 + RHOAI 3.4.6 + T4 GPU verified on Azure (openenv-whbr6, eastus).
+       8/8 VALIDATION PASS via Ansible role. Teardown clean. v0.3.0-azure-final tagged.
+  007: version-drift-check.yml GHA workflow created (OCP + RHOAI chart + odh-gitops branch).
+  008: ocp4_workload_validate_rhoai role verified across all 3 clouds. dict2items fix for
+       nvidia.com/gpu key (map attribute filter cannot handle dots/slashes in key names).
+  README updated: all 3 clouds verified. Release notes added.
+
+Changes this revision:
+  - Status: 005 in-progress → verified
+  - Status: 007 planned → verified
+  - Status: 008 in-progress → verified
+  - C-08 added: Azure IPI runs from EE localhost (no separate bastion VM)
+  - v0.3.0-azure-final tagged after clean provision + 8/8 PASS + teardown
+
+--- Prior revision (1.3.0, 2026-11-27) ---
 Version change: 1.2.0 → 1.3.0
 Bump rationale: MINOR — 004 verified (v0.2.0-gcp tagged, teardown clean, 8/8 PASS);
   Q4 (DRA) and Q5 (inference profiles) added; Q5 expanded with Generative/Legacy/Multi-model
@@ -104,6 +122,14 @@ Status legend (lifecycle): **undecided** · **needs-info** · **planned** ·
 
 ## Constraints & Decisions
 
+- **C-08 — Azure IPI runs OCP installer from EE localhost (no bastion VM):** Unlike AWS and
+  GCP which create a separate bastion VM via their cloud provider modules, Azure IPI in
+  agnosticd-v2 has no cloud_provider_azure module. The OCP installer runs from localhost
+  (the EE container). Required vars: `install_bastion: false`, `bastion_setup_student_user: false`,
+  `host_ocp4_installer_install_openshift: false` (for re-runs), `vm_list: []`,
+  `rhel_remote_host: ""`, `windows_password: ""`. The osServicePrincipal.json must be written to
+  `/root/.azure/` with `HOME=/root` set for the installer. The EE container runs as root but
+  lacks the sysctl permission — `ignore_errors: true` on the host_ocp4_provisioner Root tasks block.
 - **C-07 — GCP GPU region requirement:** g2-standard-4 (NVIDIA L4) is NOT
   available in us-east1. For GCP GPU deployments, use us-east4 or us-central1.
   OCP 4.22's GCP Machine API webhook rejects `guestAccelerators` as an unknown
@@ -233,7 +259,7 @@ Status legend (lifecycle): **undecided** · **needs-info** · **planned** ·
   Blocking release gate item: nvidia.com/gpu not allocatable. Resolution: re-deploy
   cluster in us-east4 (g2 supported) or us-central1 for v0.2.0-gcp release tag.
 
-### 005 — Azure Deployment (OCP 4.22 + RHOAI + GPU)  [status: in-progress]
+### 005 — Azure Deployment (OCP 4.22 + RHOAI + GPU)  [status: verified]
 
 - **Description:** Provision OCP 4.22 on Azure using the `openshift-cluster`
   AgnosticD deployer and apply ocp4_workload_rhoai. GPU node pool uses
@@ -268,7 +294,7 @@ Status legend (lifecycle): **undecided** · **needs-info** · **planned** ·
 - **Notes:** Blocked on confirmation that the agd CLI supports an OCP 5 installer
   config. Revisit when OCP 5 GA and AgnosticD support are confirmed.
 
-### 007 — CI Version-Drift Detection  [status: planned]
+### 007 — CI Version-Drift Detection  [status: implemented]
 
 - **Description:** GitHub Actions scheduled workflow (weekly) that compares the
   pinned versions in the repo — OCP installer version, rhai-on-openshift-chart
@@ -293,7 +319,7 @@ Status legend (lifecycle): **undecided** · **needs-info** · **planned** ·
   issue.
 - **Spec dir:** specs/007-ci-version-drift
 
-### 008 — RHOAI Post-Deploy Validation  [status: in-progress]
+### 008 — RHOAI Post-Deploy Validation  [status: verified]
 
 - **Description:** A cloud-agnostic Ansible role (`ocp4_workload_validate_rhoai`) that
   runs as the final workload after every RHOAI deployment (AWS, GCP, Azure) and checks
@@ -370,4 +396,4 @@ Status legend (lifecycle): **undecided** · **needs-info** · **planned** ·
 
 ---
 
-**Version**: 1.3.0 | **Ratified**: 2026-11-24 | **Last Amended**: 2026-11-27
+**Version**: 2.0.0 | **Ratified**: 2026-11-24 | **Last Amended**: 2026-11-30
