@@ -468,6 +468,10 @@
                   - "12"
               custom: []
   when: ocp4_workload_rhoai_nfd_enabled | bool
+  retries: 20
+  delay: 30
+  register: r_nfd
+  until: r_nfd is not failed
 
 - name: Create GPU Operator ClusterPolicy
   kubernetes.core.k8s:
